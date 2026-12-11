@@ -1,0 +1,17 @@
+{
+  "name": "日本株 週間地合い予報",
+  "short_name": "地合い予報",
+  "description": "日経平均の月〜金の地合いを天気予報のように示す学習用カレンダー",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fbfcfd",
+  "theme_color": "#eaf2fa",
+  "lang": "ja",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
