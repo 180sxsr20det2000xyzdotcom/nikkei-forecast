@@ -1,5 +1,5 @@
 // Offline support: always try the network first so the latest forecast shows; fall back to the saved copy when offline.
-const CACHE = "forecast-v2";
+const CACHE = "forecast-v3";
 const FILES = ["./", "index.html", "data.json", "record.json", "manifest.json", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (e) => {
