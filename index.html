@@ -216,7 +216,7 @@ function status(){
   const u=Date.parse(String(D.updated).replace(' ','T')+':00+09:00');
   let msg='';
   if(!isNaN(u)){
-    const h=(now-u)/36e5;
+    const h=Math.max(0,(now-u)/36e5);
     $('up').textContent=`最終更新 ${D.updated}（${h<1?Math.max(1,Math.round(h*60))+'分前':h<48?Math.round(h)+'時間前':Math.round(h/24)+'日前'}）`;
     // next scheduled run after the last update: weekdays 7:50 and 15:50 (holidays not considered)
     let next=null;for(let k=0;k<10&&!next;k++){const b=jst(u+k*864e5),y=b.getUTCFullYear(),m=b.getUTCMonth(),d=b.getUTCDate(),wd=b.getUTCDay();if(wd<1||wd>5)continue;for(const [hh,mm] of[[7,50],[15,50]]){const t=Date.UTC(y,m,d,hh,mm)-J;if(t>u){next=t;break}}}
