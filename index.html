@@ -4,21 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>日本株 週間地合い予報</title>
+<meta name="claude:search" content="日経平均の1週間（月〜金）の地合いを、天気予報の週間予報のように曜日ごとに予想するカレンダー。方向（上げ・もみ合い・下げ）と荒れ（値幅）を確率つきで別々に予想し、週初・前日・当日朝の版を残して実績で採点する。いつも横ばいと言う予想や前日と同じ方向を言う予想とも的中率を比べられる。">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#eaf2fa">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<meta name="claude:search" content="日経平均の1週間（月〜金）の地合いを、天気予報の週間予報のように曜日ごとに上げ・下げ・もみ合い・荒れで示すカレンダー。各日の主なイベントと時刻、予想の根拠、予想が変わる条件、引け後の実績と的中を載せ、毎朝と大引け後に更新される。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap" rel="stylesheet">
 <style>
 /* VOICE: 新聞の天気欄のように落ち着いて、根拠と弱点を正直に
-   IDEA: テレビの「週間天気予報」の帯。晴れ＝上げ、雨＝下げ、曇り＝もみ合い、雷＝荒れ
-   PICTURE: 月〜金の5マスの予報帯そのもの。大きな天気記号と予想ラベル
+   IDEA: テレビの「週間天気予報」の帯。晴れ＝上げ、雨＝下げ、曇り＝もみ合い、雷マーク＝荒れ注意
+   PICTURE: 月〜金の5マスの予報帯そのもの。大きな天気記号、確率の帯、版の移り変わり
    COLOUR and TYPE: 白地と墨、上げ朱・下げ藍・荒れ山吹の3色だけ／Zen Kaku Gothic New
-   LAYOUT: 小さな見出し→5日の帯（スマホは縦積み）→週の見立て→更新履歴と出典 */
+   LAYOUT: 見出しと更新状態→5日の帯（スマホは縦積み）→成績表と単純予想との比較→週の見立て→履歴と出典 */
 :root{color-scheme:light dark;--bg:light-dark(#fbfcfd,#10161c);--card:light-dark(#fff,#18212a);--ink:light-dark(#16202a,#e8edf2);--mute:light-dark(#5d6873,#9aa6b2);--line:light-dark(#dfe4ea,#2a3540);
---up:light-dark(#cf3426,#ff7a6b);--down:light-dark(#1d64c2,#6aa8ff);--flat:light-dark(#7b8692,#a7b1bc);--storm:light-dark(#b97f00,#f2c14e);--sky:light-dark(#eaf2fa,#14202c)}
+--up:light-dark(#cf3426,#ff7a6b);--down:light-dark(#1d64c2,#6aa8ff);--flat:light-dark(#7b8692,#a7b1bc);--storm:light-dark(#a87200,#f2c14e);--sky:light-dark(#eaf2fa,#14202c);--warn:light-dark(#fff3d6,#3a2f12)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",sans-serif;overflow-x:clip}
@@ -28,120 +28,228 @@ header.band{background:var(--sky);padding-bottom:18px}
 h1{font-size:clamp(28px,4vw,42px);line-height:1.1;margin:0 0 6px;font-weight:900;text-wrap:balance}
 .sub{color:var(--mute);font-size:14px;display:flex;flex-wrap:wrap;gap:4px 18px}
 .lead{font-size:17px;font-weight:700;margin:14px 0 0;max-width:62em}
+.status{margin-top:10px;font-size:14px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.status .msg{background:var(--warn);border-radius:8px;padding:4px 10px;font-weight:700}
+.status .msg:empty{display:none}
+button{font:inherit;font-size:14px;min-height:36px;padding:4px 14px;border-radius:18px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .strip{background:var(--sky);padding-top:0}
 .days{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
 .day{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 14px 16px;display:flex;flex-direction:column;gap:8px}
 .day.today{outline:3px solid var(--ink);outline-offset:-1px}
 .dh{display:flex;align-items:baseline;justify-content:space-between}
 .dd{font-size:22px;font-weight:900}.dd small{font-size:15px;margin-left:2px}
-.dow0{color:var(--mute);font-size:13px}
+.tag{color:var(--mute);font-size:13px}
 .wx{display:flex;align-items:center;gap:10px}
-.wx svg{width:clamp(40px,4.5vw,64px);height:clamp(40px,4.5vw,64px);flex:none}
+.wx svg{width:clamp(40px,4.5vw,60px);height:clamp(40px,4.5vw,60px);flex:none}
 .call{font-size:clamp(19px,2vw,26px);font-weight:900;line-height:1.1;white-space:nowrap}
 .conf{font-size:13px;color:var(--mute)}
+.chip{display:inline-block;font-size:12px;font-weight:700;color:var(--storm);border:1.5px solid currentColor;border-radius:10px;padding:0 7px;margin-top:3px;white-space:nowrap}
+.prob{display:flex;height:22px;border-radius:6px;overflow:hidden;font-size:11px;font-weight:700;color:#fff}
+.prob span{display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden}
+.pu{background:var(--up)}.pf{background:var(--flat)}.pd{background:var(--down)}
+:root:not([data-theme=light]) .prob{color:light-dark(#fff,#10161c)}
+.trail{font-size:13px;color:var(--mute);line-height:1.5}
+.trail b{color:var(--ink)}
 .ttl{font-weight:700;font-size:15px;line-height:1.4}
 .ev{list-style:none;margin:0;padding:0;font-size:14px;border-top:1px solid var(--line)}
 .ev li{padding:5px 0;border-bottom:1px dotted var(--line);line-height:1.45}
-.ev b{display:block;font-size:12px;color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+.ev b{display:block;font-size:12px;color:var(--mute);white-space:nowrap}
 .ev .i3{font-weight:700}
 details{font-size:14px}
 summary{cursor:pointer;min-height:32px;display:flex;align-items:center;color:var(--mute);font-weight:700}
-summary:focus-visible{outline:2px solid var(--ink)}
 .why{margin:4px 0 0;padding-left:1.1em}.why li{margin:3px 0}
 .flip{font-size:13px;background:var(--sky);border-radius:8px;padding:7px 9px}
-.res{margin-top:auto;border-top:2px solid var(--ink);padding-top:8px;font-size:14px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.res .hit{font-weight:900;font-size:18px}
+.res{margin-top:auto;border-top:2px solid var(--ink);padding-top:8px;font-size:14px;display:grid;gap:2px}
+.res .row{display:flex;justify-content:space-between;gap:8px}
+.res .ok{font-weight:900}
 .res.wait{border-top-style:dashed;border-color:var(--line);color:var(--mute)}
 .c-up{color:var(--up)}.c-down{color:var(--down)}.c-flat{color:var(--flat)}.c-storm{color:var(--storm)}
-.week{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px}
+.grid2{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px}
 h2{font-size:20px;margin:0 0 10px}
 table{border-collapse:collapse;width:100%;font-size:15px}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-size:13px;color:var(--mute);font-weight:700}
-td:nth-child(2),td:nth-child(3){white-space:nowrap}
-.score{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:12px}
-.score div{font-size:13px;color:var(--mute)}.score b{display:block;font-size:30px;color:var(--ink);font-variant-numeric:tabular-nums}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.main td{font-weight:700}
+tr.base td{color:var(--mute)}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .log{list-style:none;padding:0;margin:0;font-size:14px}.log li{padding:6px 0;border-bottom:1px solid var(--line)}
 .log time{font-weight:700;margin-right:8px;white-space:nowrap}
 .src a{color:inherit}
 .note{font-size:13px;color:var(--mute);max-width:70em}
 .err{padding:40px;text-align:center;color:var(--mute)}
-@media(max-width:1100px){.days{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}.week{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mute)}.day{padding:12px}}
+@media(max-width:1100px){.days{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}.grid2{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mute)}.day{padding:12px}th,td{padding:7px 4px}}
 @media(prefers-reduced-motion:no-preference){.day{animation:in .5s both}@keyframes in{from{opacity:0;transform:translateY(8px)}}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
 <header class="band"><div class="wrap">
-  <h1 id="h">日本株 週間地合い予報</h1>
-  <div class="sub"><span id="wk">読み込み中…</span><span id="up"></span><span id="base"></span></div>
+  <h1>日本株 週間地合い予報</h1>
+  <div class="sub"><span id="wk">読み込み中…</span><span id="base"></span></div>
   <p class="lead" id="lead"></p>
+  <div class="status"><span id="up"></span><span class="msg" id="msg"></span><button id="reload" type="button">再読み込み</button></div>
 </div></header>
 <section class="band strip"><div class="wrap"><div class="days" id="days"></div></div></section>
-<section class="band"><div class="wrap week">
+<section class="band"><div class="wrap grid2">
+  <div>
+    <h2>成績と単純な予想との比較</h2>
+    <div class="seg" role="group" aria-label="集計期間">
+      <button type="button" data-p="week" aria-pressed="true">今週</button><button type="button" data-p="month" aria-pressed="false">今月</button><button type="button" data-p="all" aria-pressed="false">全期間</button>
+    </div>
+    <table><thead><tr><th>予想</th><th class="num">方向</th><th class="num">荒れ</th></tr></thead><tbody id="score"></tbody></table>
+    <p class="note" id="scorenote"></p>
+    <p class="note" id="rulenote"></p>
+  </div>
   <div>
     <h2>週の見立て</h2>
     <p id="sum"></p>
     <table class="stack"><thead><tr><th>視点</th><th>見方</th><th>確信度</th><th>主な根拠</th></tr></thead><tbody id="views"></tbody></table>
   </div>
-  <div>
-    <h2>的中記録（今週）</h2>
-    <div class="score" id="score"></div>
-    <p class="note">判定：日経平均の前日比 +0.3%超＝上げ、−0.3%未満＝下げ、その間＝もみ合い。「荒れ」は高安の値幅が前日終値の2%以上で的中。</p>
-    <h2>更新履歴</h2>
-    <ul class="log" id="log"></ul>
-  </div>
 </div></section>
-<footer class="band" style="padding-top:0"><div class="wrap">
-  <p class="note src" id="src"></p>
-  <p class="note">これは学習用の予想で、売買の指示ではありません。前日の出来事と予定から地合いを推測したもので、確信度はどの日も高くありません。［事実］は出典のあるデータ、［推測］は根拠からの推論、［不明］は未確認の事項です。</p>
-</div></footer>
+<section class="band" style="padding-top:0"><div class="wrap grid2">
+  <div><h2>更新履歴</h2><ul class="log" id="log"></ul></div>
+  <div><h2>出典</h2><p class="note src" id="src"></p>
+  <p class="note">これは学習用の予想で、売買の指示ではありません。前日の出来事と予定から地合いを推測したもので、確率は主観です。［事実］は出典のあるデータ、［推測］は根拠からの推論、［不明］は未確認の事項です。</p></div>
+</div></section>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="sun" viewBox="0 0 64 64"><g stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M32 4v8M32 52v8M4 32h8M52 32h8M12 12l6 6M46 46l6 6M12 52l6-6M46 18l6-6"/></g><circle cx="32" cy="32" r="13" fill="currentColor"/></symbol>
   <symbol id="cloud" viewBox="0 0 64 64"><path d="M18 46h30a11 11 0 0 0 0-22 15 15 0 0 0-28 4 9 9 0 0 0-2 18z" fill="currentColor"/></symbol>
   <symbol id="suncloud" viewBox="0 0 64 64"><circle cx="22" cy="22" r="11" fill="var(--up)"/><path d="M22 4v5M4 22h5M9 9l4 4M35 9l-4 4" stroke="var(--up)" stroke-width="3.5" stroke-linecap="round"/><path d="M22 52h28a10 10 0 0 0 0-20 14 14 0 0 0-26 4 8 8 0 0 0-2 16z" fill="var(--flat)"/></symbol>
   <symbol id="rain" viewBox="0 0 64 64"><path d="M16 38h32a10 10 0 0 0 0-20 14 14 0 0 0-27 4 8 8 0 0 0-5 16z" fill="var(--flat)"/><g stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M22 46l-3 8M34 46l-3 8M46 46l-3 8"/></g></symbol>
   <symbol id="rain2" viewBox="0 0 64 64"><path d="M16 34h32a10 10 0 0 0 0-20 14 14 0 0 0-27 4 8 8 0 0 0-5 16z" fill="var(--flat)"/><g stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M18 40l-4 9M28 40l-4 9M38 40l-4 9M48 40l-4 9M23 52l-3 7M33 52l-3 7M43 52l-3 7"/></g></symbol>
-  <symbol id="storm" viewBox="0 0 64 64"><path d="M14 36h34a10 10 0 0 0 0-20 14 14 0 0 0-27 4 8 8 0 0 0-7 16z" fill="var(--flat)"/><path d="M34 32l-10 16h9l-5 14 14-20h-9l5-10z" fill="currentColor"/></symbol>
+  <symbol id="bolt" viewBox="0 0 64 64"><path d="M36 4L16 36h13l-6 24 25-34H34l8-22z" fill="var(--storm)"/></symbol>
+  <symbol id="q" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="currentColor" stroke-width="4"/><path d="M24 25a8 8 0 1 1 11 7c-2 1-3 3-3 5v3" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="48" r="3" fill="currentColor"/></symbol>
 </svg>
 <script>
 {
-const CALL={up2:['上げ','sun','up','快晴'],up1:['やや上げ','suncloud','up','晴れ時々曇り'],flat:['もみ合い','cloud','flat','曇り'],down1:['やや下げ','rain','down','小雨'],down2:['下げ','rain2','down','雨'],storm:['荒れ','storm','storm','雷雨']};
+const DIRS={up:['上げ','やや上げ','up'],flat:['もみ合い','もみ合い','flat'],down:['下げ','やや下げ','down']};
+const DL={up:'上げ',flat:'もみ合い',down:'下げ'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
-const yen=n=>Number(n).toLocaleString('ja-JP');
-const sg=n=>(n>0?'+':n<0?'−':'±')+yen(Math.abs(n));
-const now=new Date(),todayStr=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
-function render(d){
-  $('wk').textContent='対象週 '+d.label+'（日経平均）';
-  $('up').textContent='最終更新 '+d.updated;
-  if(d.base)$('base').textContent=`前回の基準 ${d.base.date} 終値 ${yen(d.base.nikkei)}円（${sg(d.base.chg)}円）`;
-  $('lead').textContent=d.headline;
-  $('days').innerHTML=d.days.map((x,i)=>{
-    const c=CALL[x.call]||CALL.flat,[,m,dd]=x.date.split('-');
-    const r=x.result;
-    const res=r?`<div class="res"><span>実績 ${esc(yen(r.close))}円<br><span class="${r.chg>=0?'c-up':'c-down'}">${esc(sg(r.chg))}円（${r.pct>0?'+':''}${esc(r.pct)}%）</span></span><span class="hit">${r.hit?'○ 的中':'× 外れ'}</span>${r.memo?`<span style="flex-basis:100%;color:var(--mute)">${esc(r.memo)}</span>`:''}</div>`
-      :`<div class="res wait">実績：大引け後に記入</div>`;
-    return `<article class="day${x.date===todayStr?' today':''}" style="animation-delay:${i*60}ms">
-      <div class="dh"><span class="dd">${+m}/${+dd}<small>（${esc(x.dow)}）</small></span><span class="dow0">${x.date===todayStr?'きょう':esc(c[3])}</span></div>
-      <div class="wx"><svg class="c-${c[2]}" role="img" aria-label="${esc(c[3])}"><use href="#${c[1]}"/></svg><div><div class="call c-${c[2]}">${esc(c[0])}</div><div class="conf">確信度 ${esc(x.conf)}</div></div></div>
-      <div class="ttl">${esc(x.title)}</div>
-      <ul class="ev">${x.events.map(e=>`<li class="${e.imp>=3?'i3':''}"><b>${esc(e.t)}</b><span>${e.imp>=3?'★ ':''}${esc(e.e)}</span></li>`).join('')}</ul>
-      <details${window.innerWidth>1100?' open':''}><summary>根拠</summary><ul class="why">${x.why.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></details>
-      <div class="flip">予想が変わる条件：${esc(x.flip)}</div>
-      ${res}
-    </article>`}).join('');
-  $('sum').textContent=d.summary;
-  $('views').innerHTML=d.views.map(v=>`<tr><td>${esc(v.k)}</td><td class="${v.v==='強気'?'c-up':v.v==='弱気'?'c-down':''}"><b>${esc(v.v)}</b></td><td>${esc(v.c)}</td><td>${esc(v.why)}</td></tr>`).join('');
-  const done=d.days.filter(x=>x.result),hits=done.filter(x=>x.result.hit).length;
-  $('score').innerHTML=`<div>判定済み<b>${done.length}/5日</b></div><div>的中<b>${hits}日</b></div><div>的中率<b>${done.length?Math.round(hits/done.length*100)+'%':'—'}</b></div>`;
-  $('log').innerHTML=d.log.slice().reverse().map(l=>`<li><time>${esc(l.at)}</time>${esc(l.note)}</li>`).join('');
-  $('src').innerHTML='出典：'+d.sources.map(s=>/^https:\/\//.test(s.url)?`<a href="${esc(s.url)}">${esc(s.name)}</a>`:esc(s.name)).join('／');
+const yen=n=>Number(n).toLocaleString('ja-JP',{maximumFractionDigits:2});
+const yen0=n=>Math.round(Number(n)).toLocaleString('ja-JP');
+const sg=n=>(n>0?'+':n<0?'−':'±')+yen0(Math.abs(n));
+const pc=n=>(n>0?'+':n<0?'−':'±')+Math.abs(n).toFixed(2)+'%';
+const J=9*3600e3,jst=ms=>new Date(ms+J);
+const now=Date.now(),tj=jst(now);
+const todayStr=tj.toISOString().slice(0,10);
+const cut=(date,hm)=>Date.parse(`${date}T${hm}:00+09:00`);
+let D=null,REC=[],period='week';
+
+const label=e=>{if(!e||!DIRS[e.dir])return'判定不能';return DIRS[e.dir][e.lean&&e.dir!=='flat'?1:0]};
+const icon=e=>!e||!DIRS[e.dir]?'q':e.dir==='up'?(e.lean?'suncloud':'sun'):e.dir==='down'?(e.lean?'rain':'rain2'):'cloud';
+const edBefore=(d,lim)=>{let r=null;for(const e of d.eds||[])if(Date.parse(e.at)<lim)r=e;return r};
+const official=d=>edBefore(d,cut(d.date,'09:00'));
+const prevEd=d=>edBefore(d,cut(d.date,'00:00'));
+const firstEd=d=>(d.eds||[])[0]||null;
+function judge(a,r){
+  if(!a||!(a.prevClose>0)||a.close==null)return null;
+  const p=Math.round(a.prevClose*100),c=Math.round(a.close*100);
+  const dir=(c-p)*100>r.flatPct*p?'up':(c-p)*100<-r.flatPct*p?'down':'flat';
+  let storm=null,range=null;
+  if(a.high!=null&&a.low!=null){const h=Math.round(a.high*100),l=Math.round(a.low*100);range=(h-l)/p*100;storm=(h-l)*100>=r.stormPct*p}
+  return{dir,storm,range,pct:(c-p)/p*100,chg:(c-p)/100,gap:a.open!=null?(a.open/a.prevClose-1)*100:null,intra:a.open!=null?(a.close/a.open-1)*100:null};
 }
-fetch('data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(render).catch(()=>{$('days').innerHTML='<p class="err">予報データを読み込めませんでした。時間をおいて開き直してください。</p>';$('wk').textContent=''});
+function card(x,i,r){
+  if(x.holiday||/休場/.test(x.dow||''))return `<article class="day"><div class="dh"><span class="dd">${+x.date.slice(5,7)}/${+x.date.slice(8)}<small>（${esc(x.dow)}）</small></span></div><div class="ttl">休場</div></article>`;
+  const eds=x.eds||[],cur=eds[eds.length-1],off=official(x),j=judge(x.actual,r);
+  const cls=cur&&DIRS[cur.dir]?'c-'+cur.dir:'c-flat',p=cur&&cur.p||{};
+  const pct=v=>Math.round((v||0)*100);
+  const trail=eds.map(e=>`${esc(e.ed)} <b class="c-${DIRS[e.dir]?e.dir:'flat'}">${esc(label(e))}</b>${e.storm?'・荒':''}`).join(' → ');
+  let res='<div class="res wait">実績：大引け後に記入</div>';
+  if(j){
+    const o=off&&DIRS[off.dir];
+    res=`<div class="res"><div class="row"><span>終値 ${esc(yen(x.actual.close))}円</span><span class="${j.chg>=0?'c-up':'c-down'}">${esc(sg(j.chg))}円（${esc(pc(j.pct))}）</span></div>
+    <div class="row"><span>方向 実績「${esc(DL[j.dir])}」</span><span class="ok">${o?(off.dir===j.dir?'○ 的中':'× 外れ'):'採点なし'}</span></div>
+    ${j.storm!=null?`<div class="row"><span>値幅 ${j.range.toFixed(2)}%（荒れ${j.storm?'あり':'なし'}）</span><span class="ok">${o?(!!off.storm===j.storm?'○ 的中':'× 外れ'):''}</span></div>`:''}
+    ${j.gap!=null?`<div class="row tag"><span>寄り付きの窓 ${esc(pc(j.gap))}</span><span>寄り後 ${esc(pc(j.intra))}</span></div>`:''}
+    ${x.memo?`<div class="tag">${esc(x.memo)}</div>`:''}</div>`;
+  }
+  return `<article class="day${x.date===todayStr?' today':''}" style="animation-delay:${i*60}ms">
+    <div class="dh"><span class="dd">${+x.date.slice(5,7)}/${+x.date.slice(8)}<small>（${esc(x.dow)}）</small></span><span class="tag">${x.date===todayStr?'きょう':esc(cur?cur.ed+'版':'')}</span></div>
+    <div class="wx"><svg class="${cls}" role="img" aria-label="${esc(label(cur))}"><use href="#${icon(cur)}"/></svg><div><div class="call ${cls}">${esc(label(cur))}</div><div class="conf">確信度 ${esc(cur&&cur.conf)}</div>${cur&&cur.storm?`<span class="chip">荒れ注意 ${pct(p.storm)}%</span>`:`<span class="tag">荒れ ${pct(p.storm)}%</span>`}</div></div>
+    <div class="prob" role="img" aria-label="確率 上げ${pct(p.up)}% もみ合い${pct(p.flat)}% 下げ${pct(p.down)}%"><span class="pu" style="width:${pct(p.up)}%">上${pct(p.up)}</span><span class="pf" style="width:${pct(p.flat)}%">横${pct(p.flat)}</span><span class="pd" style="width:${pct(p.down)}%">下${pct(p.down)}</span></div>
+    <div class="trail">${trail}${cur&&cur.reason?`<br>${esc(cur.reason)}`:''}</div>
+    <div class="ttl">${esc(x.title)}</div>
+    <ul class="ev">${(x.events||[]).map(e=>`<li class="${e.imp>=3?'i3':''}"><b>${esc(e.t)}</b><span>${e.imp>=3?'★ ':''}${esc(e.e)}</span></li>`).join('')}</ul>
+    <details${innerWidth>1100?' open':''}><summary>根拠</summary><ul class="why">${(x.why||[]).map(w=>`<li>${esc(w)}</li>`).join('')}</ul></details>
+    <div class="flip">予想が変わる条件：${esc(x.flip)}</div>
+    ${res}</article>`;
 }
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+function allDays(){
+  const m=new Map();for(const d of REC)if(d&&d.date)m.set(d.date,d);for(const d of D.days)m.set(d.date,d);
+  return[...m.values()].filter(d=>!(d.holiday||/休場/.test(d.dow||''))).sort((a,b)=>a.date<b.date?-1:1);
+}
+function scoreTable(){
+  const r=D.rule||{flatPct:.3,stormPct:2},days=allDays();
+  let prevDir=D.base&&D.base.prevDir||null,prevStorm=null;const rows=[];
+  // walk in date order so the naive "same as the previous day" baseline uses the last known result
+  for(const d of days){
+    const j=judge(d.actual,r);
+    if(j){rows.push({d,j,pd:prevDir,ps:prevStorm});prevDir=j.dir;prevStorm=j.storm}
+  }
+  const mo=(D.week||todayStr).slice(0,7),wk=D.days.map(x=>x.date);
+  const sel=rows.filter(x=>period==='all'||(period==='week'?wk.includes(x.d.date):x.d.date.slice(0,7)===mo));
+  const tally=(f,g)=>{let n=0,h=0,sn=0,sh=0;for(const x of sel){const e=f(x);if(e&&DIRS[e.dir]){n++;if(e.dir===x.j.dir)h++}const s=g(x);if(s!=null&&x.j.storm!=null){sn++;if(s===x.j.storm)sh++}}return{n,h,sn,sh}};
+  const fmt=(h,n)=>n?`${h}/${n}（${Math.round(h/n*100)}%）`:'—';
+  const L=[
+    ['朝版（本番）',x=>official(x.d),x=>{const e=official(x.d);return e?!!e.storm:null},'main'],
+    ['前日版',x=>prevEd(x.d),x=>{const e=prevEd(x.d);return e?!!e.storm:null},''],
+    ['週初版',x=>firstEd(x.d),x=>{const e=firstEd(x.d);return e?!!e.storm:null},''],
+    ['いつも「もみ合い」・荒れなし',()=>({dir:'flat'}),()=>false,'base'],
+    ['前日と同じ',x=>x.pd?{dir:x.pd}:null,x=>x.ps,'base']
+  ];
+  $('score').innerHTML=L.map(([n,f,g,c])=>{const t=tally(f,g);return `<tr class="${c}"><td>${esc(n)}</td><td class="num">${fmt(t.h,t.n)}</td><td class="num">${fmt(t.sh,t.sn)}</td></tr>`}).join('');
+  // edition changes and probability score for the official edition
+  let fix=0,brk=0,bn=0,bs=0;
+  for(const x of sel){const a=firstEd(x.d),o=official(x.d);if(a&&o&&a!==o){const ah=a.dir===x.j.dir,oh=o.dir===x.j.dir;if(!ah&&oh)fix++;if(ah&&!oh)brk++}
+    if(o&&o.p){bn++;for(const k of['up','flat','down'])bs+=((o.p[k]||0)-(x.j.dir===k?1:0))**2}}
+  const pending=D.days.filter(x=>!x.actual&&!(x.holiday||/休場/.test(x.dow||''))).length;
+  $('scorenote').textContent=sel.length?`採点済み ${sel.length}日（今週の未採点 ${pending}日）。版の見直しで外れ→的中 ${fix}件、的中→外れ ${brk}件。確率の点数（ブライアスコア、低いほど良い）は朝版 ${bn?(bs/bn).toFixed(3):'—'}、当てずっぽう（3つとも33%）は0.667${bn<20?'。20日たまるまでは参考値':''}。`:`まだ採点済みの日はありません（今週の未採点 ${pending}日）。大引け後に実績が入ると集計されます。`;
+  $('rulenote').textContent=`判定（${r.version||'v2'}）：方向は前日終値比 +${r.flatPct}%超＝上げ、−${r.flatPct}%未満＝下げ、その間（ちょうどを含む）＝もみ合い。荒れは（高値−安値）÷前日終値が${r.stormPct}%以上。採点に使うのは当日9:00より前に出た最後の版（朝版）。「やや」と通常は同じ方向として採点。`;
+}
+function status(){
+  const u=Date.parse(String(D.updated).replace(' ','T')+':00+09:00');
+  let msg='';
+  if(!isNaN(u)){
+    const h=(now-u)/36e5;
+    $('up').textContent=`最終更新 ${D.updated}（${h<1?Math.max(1,Math.round(h*60))+'分前':h<48?Math.round(h)+'時間前':Math.round(h/24)+'日前'}）`;
+    // next scheduled run after the last update: weekdays 7:50 and 15:50 (holidays not considered)
+    let next=null;for(let k=0;k<10&&!next;k++){const b=jst(u+k*864e5),y=b.getUTCFullYear(),m=b.getUTCMonth(),d=b.getUTCDate(),wd=b.getUTCDay();if(wd<1||wd>5)continue;for(const [hh,mm] of[[7,50],[15,50]]){const t=Date.UTC(y,m,d,hh,mm)-J;if(t>u){next=t;break}}}
+    if(next&&now>next+40*60e3){const n=jst(next);msg=`予定の更新（${n.getUTCMonth()+1}/${n.getUTCDate()} ${n.getUTCHours()}:${String(n.getUTCMinutes()).padStart(2,'0')}）がまだ届いていません`}
+  }
+  if(navigator.onLine===false)msg='オフライン：保存済みのデータを表示中';
+  $('msg').textContent=msg;
+}
+function render(){
+  const r=D.rule||{flatPct:.3,stormPct:2};
+  $('wk').textContent='対象週 '+D.label+'（日経平均）';
+  if(D.base)$('base').textContent=`基準 ${D.base.date} 終値 ${yen(D.base.nikkei)}円（${sg(D.base.chg)}円）`;
+  $('lead').textContent=D.headline;
+  status();
+  $('days').innerHTML=D.days.map((x,i)=>card(x,i,r)).join('');
+  scoreTable();
+  $('sum').textContent=D.summary;
+  $('views').innerHTML=(D.views||[]).map(v=>`<tr><td>${esc(v.k)}</td><td class="${v.v==='強気'?'c-up':v.v==='弱気'?'c-down':''}"><b>${esc(v.v)}</b></td><td>${esc(v.c)}</td><td>${esc(v.why)}</td></tr>`).join('');
+  $('log').innerHTML=(D.log||[]).slice().reverse().map(l=>`<li><time>${esc(l.at)}</time>${esc(l.note)}</li>`).join('');
+  $('src').innerHTML=(D.sources||[]).map(s=>/^https:\/\//.test(s.url)?`<a href="${esc(s.url)}">${esc(s.name)}</a>`:esc(s.name)).join('／');
+}
+function load(){
+  const get=f=>fetch(f,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()});
+  Promise.all([get('data.json'),get('record.json').catch(()=>[])]).then(([d,rec])=>{
+    if(!d||d.schemaVersion!==2||!Array.isArray(d.days))throw 0;
+    D=d;REC=Array.isArray(rec)?rec:[];render();
+  }).catch(()=>{if(!D){$('days').innerHTML='<p class="err">予報データを読み込めませんでした。時間をおいて「再読み込み」を押してください。</p>';$('wk').textContent=''}else $('msg').textContent='再読み込みに失敗しました。前回のデータを表示中'});
+}
+for(const b of document.querySelectorAll('[data-p]'))b.addEventListener('click',()=>{period=b.dataset.p;for(const c of document.querySelectorAll('[data-p]'))c.setAttribute('aria-pressed',c===b);if(D)scoreTable()});
+$('reload').addEventListener('click',load);
+load();
+if('serviceWorker' in navigator&&/github\.io$/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
 </script>
 </body>
 </html>
