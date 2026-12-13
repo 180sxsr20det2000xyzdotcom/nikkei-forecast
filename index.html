@@ -126,54 +126,71 @@ tr.base td{color:var(--mute)}
 </svg>
 <script>
 {
-const DIRS={up:['上げ','やや上げ','up'],flat:['もみ合い','もみ合い','flat'],down:['下げ','やや下げ','down']};
+const DIRS={up:['上げ','やや上げ'],flat:['もみ合い','もみ合い'],down:['下げ','やや下げ']};
 const DL={up:'上げ',flat:'もみ合い',down:'下げ'};
+const RULE0={version:'v2',flatPct:0.3,stormPct:2.0};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
+const fin=v=>typeof v==='number'&&isFinite(v);
 const yen=n=>Number(n).toLocaleString('ja-JP',{maximumFractionDigits:2});
 const yen0=n=>Math.round(Number(n)).toLocaleString('ja-JP');
 const sg=n=>(n>0?'+':n<0?'−':'±')+yen0(Math.abs(n));
 const pc=n=>(n>0?'+':n<0?'−':'±')+Math.abs(n).toFixed(2)+'%';
 const J=9*3600e3,jst=ms=>new Date(ms+J);
-const now=Date.now(),tj=jst(now);
-const todayStr=tj.toISOString().slice(0,10);
+const ymd=ms=>jst(ms).toISOString().slice(0,10);
+const today=()=>ymd(Date.now());
 const cut=(date,hm)=>Date.parse(`${date}T${hm}:00+09:00`);
-let D=null,REC=[],period='week';
+const isHol=d=>d&&(d.holiday===true||/休場/.test(d.dow||''));
+let D=null,REC=[],recErr=false,cached=false,period='week';
 
-const label=e=>{if(!e||!DIRS[e.dir])return'判定不能';return DIRS[e.dir][e.lean&&e.dir!=='flat'?1:0]};
-const icon=e=>!e||!DIRS[e.dir]?'q':e.dir==='up'?(e.lean?'suncloud':'sun'):e.dir==='down'?(e.lean?'rain':'rain2'):'cloud';
-const edBefore=(d,lim)=>{let r=null;for(const e of d.eds||[])if(Date.parse(e.at)<lim)r=e;return r};
+const okDir=e=>!!(e&&Object.prototype.hasOwnProperty.call(DIRS,e.dir));
+const bf=(e,k)=>!!(e&&Array.isArray(e.backfill)&&e.backfill.includes(k));
+const label=e=>!okDir(e)?'判定不能':DIRS[e.dir][e.lean===true&&e.dir!=='flat'?1:0];
+const icon=e=>!okDir(e)?'q':e.dir==='up'?(e.lean?'suncloud':'sun'):e.dir==='down'?(e.lean?'rain':'rain2'):'cloud';
+// editions are picked by time, not by array order
+const sortedEds=d=>(Array.isArray(d.eds)?d.eds:[]).filter(e=>e&&!isNaN(Date.parse(e.at))).slice().sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
+const edBefore=(d,lim)=>{let r=null;for(const e of sortedEds(d))if(Date.parse(e.at)<lim)r=e;return r};
 const official=d=>edBefore(d,cut(d.date,'09:00'));
 const prevEd=d=>edBefore(d,cut(d.date,'00:00'));
-const firstEd=d=>(d.eds||[])[0]||null;
+const firstEd=d=>sortedEds(d)[0]||null;
+const ruleOf=d=>(d&&d.rule)||D.rule||RULE0;
 function judge(a,r){
-  if(!a||!(a.prevClose>0)||a.close==null)return null;
+  if(!a||!fin(a.prevClose)||a.prevClose<=0||!fin(a.close))return null;
+  if(!fin(r.flatPct)||!fin(r.stormPct))return null;
   const p=Math.round(a.prevClose*100),c=Math.round(a.close*100);
   const dir=(c-p)*100>r.flatPct*p?'up':(c-p)*100<-r.flatPct*p?'down':'flat';
   let storm=null,range=null;
-  if(a.high!=null&&a.low!=null){const h=Math.round(a.high*100),l=Math.round(a.low*100);range=(h-l)/p*100;storm=(h-l)*100>=r.stormPct*p}
-  return{dir,storm,range,pct:(c-p)/p*100,chg:(c-p)/100,gap:a.open!=null?(a.open/a.prevClose-1)*100:null,intra:a.open!=null?(a.close/a.open-1)*100:null};
+  if(fin(a.high)&&fin(a.low)&&a.high>=a.low){const h=Math.round(a.high*100),l=Math.round(a.low*100);range=(h-l)/p*100;storm=(h-l)*100>=r.stormPct*p}
+  const o=fin(a.open)&&a.open>0;
+  return{dir,storm,range,pct:(c-p)/p*100,chg:(c-p)/100,gap:o?(a.open/a.prevClose-1)*100:null,intra:o?(a.close/a.open-1)*100:null};
 }
-function card(x,i,r){
-  if(x.holiday||/休場/.test(x.dow||''))return `<article class="day"><div class="dh"><span class="dd">${+x.date.slice(5,7)}/${+x.date.slice(8)}<small>（${esc(x.dow)}）</small></span></div><div class="ttl">休場</div></article>`;
-  const eds=x.eds||[],cur=eds[eds.length-1],off=official(x),j=judge(x.actual,r);
-  const cls=cur&&DIRS[cur.dir]?'c-'+cur.dir:'c-flat',p=cur&&cur.p||{};
-  const pct=v=>Math.round((v||0)*100);
-  const trail=eds.map(e=>`${esc(e.ed)} <b class="c-${DIRS[e.dir]?e.dir:'flat'}">${esc(label(e))}</b>${e.storm?'・荒':''}`).join(' → ');
+const complete=a=>!!a&&['prevClose','open','high','low','close'].every(k=>fin(a[k])&&a[k]>0);
+function rangeTxt(j,r){let t=j.range.toFixed(2);if(+t===r.stormPct&&!j.storm)t=j.range.toFixed(3);return t}
+function card(x,i){
+  const md=`${+x.date.slice(5,7)}/${+x.date.slice(8)}<small>（${esc(x.dow)}）</small>`;
+  if(isHol(x))return `<article class="day"><div class="dh"><span class="dd">${md}</span></div><div class="ttl">休場</div></article>`;
+  const r=ruleOf(x),eds=sortedEds(x),cur=eds[eds.length-1]||null,off=official(x),j=judge(x.actual,r);
+  const cls=okDir(cur)?'c-'+cur.dir:'c-flat',p=cur&&cur.p||{};
+  const pct=v=>fin(v)?Math.round(v*100):null,pt=v=>pct(v)==null?'—':pct(v)+'%';
+  const trail=eds.map(e=>`${esc(e.ed)} <b class="c-${okDir(e)?e.dir:'flat'}">${esc(label(e))}</b>${e.storm===true?'・荒':''}${bf(e,'p')||bf(e,'dir')?'<sup>※</sup>':''}`).join(' → ');
+  const late=eds.some(e=>Date.parse(e.at)>=cut(x.date,'09:00'));
   let res='<div class="res wait">実績：大引け後に記入</div>';
+  if(x.actual&&!j)res='<div class="res wait">実績：不完全なため判定できません</div>';
   if(j){
-    const o=off&&DIRS[off.dir];
+    const scoreDir=off&&okDir(off)&&!bf(off,'dir'),scoreStorm=off&&typeof off.storm==='boolean'&&!bf(off,'storm');
     res=`<div class="res"><div class="row"><span>終値 ${esc(yen(x.actual.close))}円</span><span class="${j.chg>=0?'c-up':'c-down'}">${esc(sg(j.chg))}円（${esc(pc(j.pct))}）</span></div>
-    <div class="row"><span>方向 実績「${esc(DL[j.dir])}」</span><span class="ok">${o?(off.dir===j.dir?'○ 的中':'× 外れ'):'採点なし'}</span></div>
-    ${j.storm!=null?`<div class="row"><span>値幅 ${j.range.toFixed(2)}%（荒れ${j.storm?'あり':'なし'}）</span><span class="ok">${o?(!!off.storm===j.storm?'○ 的中':'× 外れ'):''}</span></div>`:''}
+    <div class="row"><span>方向 実績「${esc(DL[j.dir])}」</span><span class="ok">${scoreDir?(off.dir===j.dir?'○ 的中':'× 外れ'):'採点なし'}</span></div>
+    ${j.storm!=null?`<div class="row"><span>値幅 ${rangeTxt(j,r)}%（荒れ${j.storm?'あり':'なし'}）</span><span class="ok">${scoreStorm?(off.storm===j.storm?'○ 的中':'× 外れ'):'採点なし'}</span></div>`:'<div class="row tag"><span>値幅：高値・安値が未取得</span></div>'}
     ${j.gap!=null?`<div class="row tag"><span>寄り付きの窓 ${esc(pc(j.gap))}</span><span>寄り後 ${esc(pc(j.intra))}</span></div>`:''}
+    <div class="tag">採点した版：${off?esc(off.ed)+'（'+esc(off.at.slice(5,10).replace('-','/')+' '+off.at.slice(11,16))+'）':'なし（9:00前の版がない）'}</div>
     ${x.memo?`<div class="tag">${esc(x.memo)}</div>`:''}</div>`;
   }
-  return `<article class="day${x.date===todayStr?' today':''}" style="animation-delay:${i*60}ms">
-    <div class="dh"><span class="dd">${+x.date.slice(5,7)}/${+x.date.slice(8)}<small>（${esc(x.dow)}）</small></span><span class="tag">${x.date===todayStr?'きょう':esc(cur?cur.ed+'版':'')}</span></div>
-    <div class="wx"><svg class="${cls}" role="img" aria-label="${esc(label(cur))}"><use href="#${icon(cur)}"/></svg><div><div class="call ${cls}">${esc(label(cur))}</div><div class="conf">確信度 ${esc(cur&&cur.conf)}</div>${cur&&cur.storm?`<span class="chip">荒れ注意 ${pct(p.storm)}%</span>`:`<span class="tag">荒れ ${pct(p.storm)}%</span>`}</div></div>
-    <div class="prob" role="img" aria-label="確率 上げ${pct(p.up)}% もみ合い${pct(p.flat)}% 下げ${pct(p.down)}%"><span class="pu" style="width:${pct(p.up)}%">上${pct(p.up)}</span><span class="pf" style="width:${pct(p.flat)}%">横${pct(p.flat)}</span><span class="pd" style="width:${pct(p.down)}%">下${pct(p.down)}</span></div>
-    <div class="trail">${trail}${cur&&cur.reason?`<br>${esc(cur.reason)}`:''}</div>
+  const td=today();
+  return `<article class="day${x.date===td?' today':''}" style="animation-delay:${i*60}ms">
+    <div class="dh"><span class="dd">${md}</span><span class="tag">${x.date===td?'きょう':esc(cur?cur.ed+'版':'')}</span></div>
+    <div class="wx"><svg class="${cls}" role="img" aria-label="${esc(label(cur))}"><use href="#${icon(cur)}"/></svg><div><div class="call ${cls}">${esc(label(cur))}</div><div class="conf">確信度 ${esc(cur&&cur.conf||'—')}</div>${cur&&cur.storm===true?`<span class="chip">荒れ注意 ${pt(p.storm)}</span>`:`<span class="tag">荒れ ${pt(p.storm)}</span>`}</div></div>
+    ${[p.up,p.flat,p.down].every(fin)?`<div class="prob" role="img" aria-label="確率 上げ${pct(p.up)}% もみ合い${pct(p.flat)}% 下げ${pct(p.down)}%"><span class="pu" style="width:${pct(p.up)}%">上${pct(p.up)}</span><span class="pf" style="width:${pct(p.flat)}%">横${pct(p.flat)}</span><span class="pd" style="width:${pct(p.down)}%">下${pct(p.down)}</span></div>`:'<div class="tag">確率：未記入</div>'}
+    <div class="trail">${trail}${cur&&cur.reason?`<br>${esc(cur.reason)}`:''}${eds.some(e=>bf(e,'p')||bf(e,'dir'))?'<br>※ 後から補った値を含む版（その値は採点しない）':''}${late?'<br>※ 9:00以降の版は採点に使いません':''}</div>
     <div class="ttl">${esc(x.title)}</div>
     <ul class="ev">${(x.events||[]).map(e=>`<li class="${e.imp>=3?'i3':''}"><b>${esc(e.t)}</b><span>${e.imp>=3?'★ ':''}${esc(e.e)}</span></li>`).join('')}</ul>
     <details${innerWidth>1100?' open':''}><summary>根拠</summary><ul class="why">${(x.why||[]).map(w=>`<li>${esc(w)}</li>`).join('')}</ul></details>
@@ -181,57 +198,87 @@ function card(x,i,r){
     ${res}</article>`;
 }
 function allDays(){
-  const m=new Map();for(const d of REC)if(d&&d.date)m.set(d.date,d);for(const d of D.days)m.set(d.date,d);
-  return[...m.values()].filter(d=>!(d.holiday||/休場/.test(d.dow||''))).sort((a,b)=>a.date<b.date?-1:1);
+  // the copy that holds a result wins, so a blank current-week entry never hides a finished day
+  const m=new Map();
+  for(const d of [...REC,...D.days]){if(!d||!d.date)continue;const o=m.get(d.date);if(!o||(!o.actual&&d.actual)||(!!o.actual===!!d.actual&&D.days.includes(d)))m.set(d.date,d)}
+  return[...m.values()].sort((a,b)=>a.date<b.date?-1:1);
+}
+// the trading day before `date`: skip weekends and days marked as holidays; null if unknown
+function prevTradingDate(date,byDate){
+  let t=Date.parse(date+'T00:00:00Z');
+  for(let k=0;k<15;k++){t-=864e5;const s=new Date(t).toISOString().slice(0,10),w=new Date(t).getUTCDay();if(w===0||w===6)continue;const d=byDate.get(s);if(d&&isHol(d))continue;return s}
+  return null;
 }
 function scoreTable(){
-  const r=D.rule||{flatPct:.3,stormPct:2},days=allDays();
-  let prevDir=D.base&&D.base.prevDir||null,prevStorm=null;const rows=[];
-  // walk in date order so the naive "same as the previous day" baseline uses the last known result
+  const days=allDays(),byDate=new Map(days.map(d=>[d.date,d]));
+  const B=D.base||{},rows=[];let wait=0,bad=0,miss=0;
+  const td=today();
   for(const d of days){
-    const j=judge(d.actual,r);
-    if(j){rows.push({d,j,pd:prevDir,ps:prevStorm});prevDir=j.dir;prevStorm=j.storm}
+    if(isHol(d))continue;
+    const j=judge(d.actual,ruleOf(d));
+    if(!j){if(d.actual)bad++;else if(d.date<td||REC.includes(d))miss++;else wait++;continue}
+    // naive baseline: the previous trading day's result, only when that exact day is known
+    const pd=prevTradingDate(d.date,byDate);let pDir=null,pStorm=null;
+    const pdd=pd&&byDate.get(pd),pj=pdd&&judge(pdd.actual,ruleOf(pdd));
+    if(pj){pDir=pj.dir;pStorm=pj.storm}else if(pd&&pd===B.dateISO){pDir=B.prevDir||null;pStorm=typeof B.prevStorm==='boolean'?B.prevStorm:null}
+    rows.push({d,j,pDir,pStorm});
   }
-  const mo=(D.week||todayStr).slice(0,7),wk=D.days.map(x=>x.date);
+  const mo=td.slice(0,7),wk=D.days.map(x=>x.date);
   const sel=rows.filter(x=>period==='all'||(period==='week'?wk.includes(x.d.date):x.d.date.slice(0,7)===mo));
-  const tally=(f,g)=>{let n=0,h=0,sn=0,sh=0;for(const x of sel){const e=f(x);if(e&&DIRS[e.dir]){n++;if(e.dir===x.j.dir)h++}const s=g(x);if(s!=null&&x.j.storm!=null){sn++;if(s===x.j.storm)sh++}}return{n,h,sn,sh}};
+  const tally=(f,g)=>{let n=0,h=0,sn=0,sh=0;for(const x of sel){const e=f(x);if(okDir(e)&&!bf(e,'dir')){n++;if(e.dir===x.j.dir)h++}const s=g(x);if(typeof s==='boolean'&&x.j.storm!=null){sn++;if(s===x.j.storm)sh++}}return{n,h,sn,sh}};
+  const st=e=>e&&typeof e.storm==='boolean'&&!bf(e,'storm')?e.storm:null;
   const fmt=(h,n)=>n?`${h}/${n}（${Math.round(h/n*100)}%）`:'—';
   const L=[
-    ['朝版（本番）',x=>official(x.d),x=>{const e=official(x.d);return e?!!e.storm:null},'main'],
-    ['前日版',x=>prevEd(x.d),x=>{const e=prevEd(x.d);return e?!!e.storm:null},''],
-    ['週初版',x=>firstEd(x.d),x=>{const e=firstEd(x.d);return e?!!e.storm:null},''],
+    ['本番（当日9:00時点の最新の版）',x=>official(x.d),x=>st(official(x.d)),'main'],
+    ['前日版（当日0:00時点）',x=>prevEd(x.d),x=>st(prevEd(x.d)),''],
+    ['週初版',x=>firstEd(x.d),x=>st(firstEd(x.d)),''],
     ['いつも「もみ合い」・荒れなし',()=>({dir:'flat'}),()=>false,'base'],
-    ['前日と同じ',x=>x.pd?{dir:x.pd}:null,x=>x.ps,'base']
+    ['前営業日と同じ',x=>x.pDir?{dir:x.pDir}:null,x=>x.pStorm,'base']
   ];
   $('score').innerHTML=L.map(([n,f,g,c])=>{const t=tally(f,g);return `<tr class="${c}"><td>${esc(n)}</td><td class="num">${fmt(t.h,t.n)}</td><td class="num">${fmt(t.sh,t.sn)}</td></tr>`}).join('');
-  // edition changes and probability score for the official edition
-  let fix=0,brk=0,bn=0,bs=0;
-  for(const x of sel){const a=firstEd(x.d),o=official(x.d);if(a&&o&&a!==o){const ah=a.dir===x.j.dir,oh=o.dir===x.j.dir;if(!ah&&oh)fix++;if(ah&&!oh)brk++}
-    if(o&&o.p){bn++;for(const k of['up','flat','down'])bs+=((o.p[k]||0)-(x.j.dir===k?1:0))**2}}
-  const pending=D.days.filter(x=>!x.actual&&!(x.holiday||/休場/.test(x.dow||''))).length;
-  $('scorenote').textContent=sel.length?`採点済み ${sel.length}日（今週の未採点 ${pending}日）。版の見直しで外れ→的中 ${fix}件、的中→外れ ${brk}件。確率の点数（ブライアスコア、低いほど良い）は朝版 ${bn?(bs/bn).toFixed(3):'—'}、当てずっぽう（3つとも33%）は0.667${bn<20?'。20日たまるまでは参考値':''}。`:`まだ採点済みの日はありません（今週の未採点 ${pending}日）。大引け後に実績が入ると集計されます。`;
-  $('rulenote').textContent=`判定（${r.version||'v2'}）：方向は前日終値比 +${r.flatPct}%超＝上げ、−${r.flatPct}%未満＝下げ、その間（ちょうどを含む）＝もみ合い。荒れは（高値−安値）÷前日終値が${r.stormPct}%以上。採点に使うのは当日9:00より前に出た最後の版（朝版）。「やや」と通常は同じ方向として採点。`;
+  // effect of revisions, counted only on days where both versions can be scored
+  const eff=(fa)=>{let fix=0,brk=0;for(const x of sel){const a=fa(x.d),o=official(x.d);if(!okDir(a)||!okDir(o)||bf(a,'dir')||bf(o,'dir')||a===o)continue;const ah=a.dir===x.j.dir,oh=o.dir===x.j.dir;if(!ah&&oh)fix++;if(ah&&!oh)brk++}return `外れ→的中 ${fix}件、的中→外れ ${brk}件`};
+  let bn=0,bs=0,sn=0,ss=0;
+  for(const x of sel){const o=official(x.d);if(!o||!o.p||bf(o,'p'))continue;const p=o.p;
+    if([p.up,p.flat,p.down].every(fin)){bn++;for(const k of['up','flat','down'])bs+=(p[k]-(x.j.dir===k?1:0))**2}
+    if(fin(p.storm)&&x.j.storm!=null){sn++;ss+=(p.storm-(x.j.storm?1:0))**2}}
+  const parts=[];
+  parts.push(sel.length?`採点済み ${sel.length}日`:'まだ採点済みの日はありません');
+  parts.push(`実績待ち ${wait}日${miss?`・実績の未回収 ${miss}日`:''}${bad?`・実績が不完全 ${bad}日`:''}`);
+  if(sel.length){
+    parts.push(`見直しの効果：週初版→本番 ${eff(firstEd)}、前日版→本番 ${eff(prevEd)}`);
+    parts.push(`確率の点数（ブライアスコア、低いほど良い）：方向 本番 ${bn?(bs/bn).toFixed(3):'—'}（3つとも1/3なら0.667）、荒れ 本番 ${sn?(ss/sn).toFixed(3):'—'}（いつも50%なら0.250）${bn<20?'。20日たまるまでは参考値':''}`);
+  }
+  if(recErr)parts.push('過去の記録（record.json）を読み込めなかったため、今月・全期間は今週分だけで集計しています');
+  else if(fin(D.recordCount)&&REC.length!==D.recordCount)parts.push(`過去の記録の件数（${REC.length}）が予定（${D.recordCount}）と合いません。古いデータの可能性があります`);
+  $('scorenote').textContent=parts.join('。')+'。';
+  const r=D.rule||RULE0;
+  $('rulenote').textContent=`判定（${r.version}）：方向は前日終値比 +${r.flatPct}%超＝上げ、−${r.flatPct}%未満＝下げ、その間（ちょうどを含む）＝もみ合い。荒れは（高値−安値）÷前日終値が${r.stormPct}%以上。採点に使うのは当日9:00より前に出た最後の版。「やや」と通常は同じ方向として採点。過去の日はその日に記録した基準で採点。後から補った値（※）は採点しない。`;
 }
 function status(){
-  const u=Date.parse(String(D.updated).replace(' ','T')+':00+09:00');
+  const now=Date.now(),u=Date.parse(String(D.updated).replace(' ','T')+':00+09:00');
   let msg='';
   if(!isNaN(u)){
     const h=Math.max(0,(now-u)/36e5);
     $('up').textContent=`最終更新 ${D.updated}（${h<1?Math.max(1,Math.round(h*60))+'分前':h<48?Math.round(h)+'時間前':Math.round(h/24)+'日前'}）`;
-    // next scheduled run after the last update: weekdays 7:50 and 15:50 (holidays not considered)
-    let next=null;for(let k=0;k<10&&!next;k++){const b=jst(u+k*864e5),y=b.getUTCFullYear(),m=b.getUTCMonth(),d=b.getUTCDate(),wd=b.getUTCDay();if(wd<1||wd>5)continue;for(const [hh,mm] of[[7,50],[15,50]]){const t=Date.UTC(y,m,d,hh,mm)-J;if(t>u){next=t;break}}}
+    // next scheduled run after the last update: weekdays 7:50 and 15:50, skipping year-end closures and holidays in the data
+    const hol=new Set(allDays().filter(isHol).map(d=>d.date));
+    let next=null;
+    for(let k=0;k<12&&!next;k++){const b=jst(u+k*864e5),s=b.toISOString().slice(0,10),wd=b.getUTCDay(),md=s.slice(5);
+      if(wd<1||wd>5||hol.has(s)||md==='12-31'||md==='01-01'||md==='01-02'||md==='01-03')continue;
+      for(const [hh,mm] of[[7,50],[15,50]]){const t=Date.UTC(b.getUTCFullYear(),b.getUTCMonth(),b.getUTCDate(),hh,mm)-J;if(t>u){next=t;break}}}
     if(next&&now>next+40*60e3){const n=jst(next);msg=`予定の更新（${n.getUTCMonth()+1}/${n.getUTCDate()} ${n.getUTCHours()}:${String(n.getUTCMinutes()).padStart(2,'0')}）がまだ届いていません`}
   }
-  if(navigator.onLine===false)msg='オフライン：保存済みのデータを表示中';
+  if(cached)msg=(msg?msg+'／':'')+'通信できず、保存済みのデータを表示中';
+  else if(navigator.onLine===false)msg=(msg?msg+'／':'')+'オフライン';
   $('msg').textContent=msg;
 }
 function render(){
-  const r=D.rule||{flatPct:.3,stormPct:2};
   $('wk').textContent='対象週 '+D.label+'（日経平均）';
   if(D.base)$('base').textContent=`基準 ${D.base.date} 終値 ${yen(D.base.nikkei)}円（${sg(D.base.chg)}円）`;
   $('lead').textContent=D.headline;
   status();
-  $('days').innerHTML=D.days.map((x,i)=>card(x,i,r)).join('');
+  $('days').innerHTML=D.days.map((x,i)=>card(x,i)).join('');
   scoreTable();
   $('sum').textContent=D.summary;
   $('views').innerHTML=(D.views||[]).map(v=>`<tr><td>${esc(v.k)}</td><td class="${v.v==='強気'?'c-up':v.v==='弱気'?'c-down':''}"><b>${esc(v.v)}</b></td><td>${esc(v.c)}</td><td>${esc(v.why)}</td></tr>`).join('');
@@ -239,14 +286,18 @@ function render(){
   $('src').innerHTML=(D.sources||[]).map(s=>/^https:\/\//.test(s.url)?`<a href="${esc(s.url)}">${esc(s.name)}</a>`:esc(s.name)).join('／');
 }
 function load(){
-  const get=f=>fetch(f,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()});
-  Promise.all([get('data.json'),get('record.json').catch(()=>[])]).then(([d,rec])=>{
-    if(!d||d.schemaVersion!==2||!Array.isArray(d.days))throw 0;
-    D=d;REC=Array.isArray(rec)?rec:[];render();
+  const get=f=>fetch(f,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json().then(j=>({j,c:r.headers.get('X-From-Cache')==='1'}))});
+  Promise.all([get('data.json'),get('record.json').then(x=>({...x,ok:Array.isArray(x.j)}),()=>({j:[],c:false,ok:false}))]).then(([d,rec])=>{
+    if(!d.j||d.j.schemaVersion!==2||!Array.isArray(d.j.days))throw 0;
+    D=d.j;REC=rec.ok?rec.j:[];recErr=!rec.ok;cached=d.c||rec.c;render();
   }).catch(()=>{if(!D){$('days').innerHTML='<p class="err">予報データを読み込めませんでした。時間をおいて「再読み込み」を押してください。</p>';$('wk').textContent=''}else $('msg').textContent='再読み込みに失敗しました。前回のデータを表示中'});
 }
 for(const b of document.querySelectorAll('[data-p]'))b.addEventListener('click',()=>{period=b.dataset.p;for(const c of document.querySelectorAll('[data-p]'))c.setAttribute('aria-pressed',c===b);if(D)scoreTable()});
 $('reload').addEventListener('click',load);
+const tick=()=>{if(D)status()};
+setInterval(tick,60e3);
+for(const ev of['online','offline'])addEventListener(ev,tick);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')load()});
 load();
 if('serviceWorker' in navigator&&/github\.io$/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
